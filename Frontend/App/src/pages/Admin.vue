@@ -420,7 +420,20 @@ const openCatModal = (cat?: Category) => {
     : emptyCatForm();
   showCatModal.value = true;
 };
+const MAX_ICON_URL_LENGTH = 2048;
+const MAX_ICON_TEXT_LENGTH = 16;
+const catIconError = computed<string | null>(() => {
+  const icon = (catForm.value.icon ?? "").trim();
+  const length = [...icon].length;
+  if (!isImageIcon(icon) && length > MAX_ICON_TEXT_LENGTH) return "Use an emoji or an image URL.";
+  if (length > MAX_ICON_URL_LENGTH) return `The image URL can be at most ${MAX_ICON_URL_LENGTH} characters.`;
+  return null;
+});
 const saveCat = async () => {
+  if (catIconError.value) {
+    toast.error(catIconError.value);
+    return;
+  }
   try {
     if (editingCategory.value) {
       await updateCategory(editingCategory.value.id, catForm.value);
@@ -771,11 +784,13 @@ watch(
         <h1 class="text-base font-semibold text-foreground">{{ editingCategory ? 'Edit Category' : 'New Category' }}</h1>
       </div>
       <div class="bg-card border border-border rounded-xl shadow-sm p-6 space-y-4">
-        <div class="flex gap-3">
-          <div class="w-20 flex-shrink-0">
-            <label class="block text-xs font-medium text-muted-foreground mb-1.5">Icon (emoji or image URL)</label>
-            <input v-model="catForm.icon" placeholder="🎮 or /attachments/banner.png"
-              class="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-center text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+        <div class="flex flex-col gap-3 sm:flex-row">
+          <div class="w-full sm:w-72 flex-shrink-0">
+            <label for="category-icon" class="block text-xs font-medium text-muted-foreground mb-1.5">Icon (emoji or image URL)</label>
+            <input id="category-icon" v-model="catForm.icon" placeholder="🎮 or /attachments/banner.png"
+              :aria-invalid="!!catIconError" aria-describedby="category-icon-error"
+              class="flex h-9 w-full rounded-lg border border-input bg-background px-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
+            <p v-if="catIconError" id="category-icon-error" role="alert" class="mt-1 text-xs text-red-400">{{ catIconError }}</p>
           </div>
           <div class="flex-1">
             <label class="block text-xs font-medium text-muted-foreground mb-1.5">Name <span class="text-red-400">*</span></label>
@@ -980,7 +995,7 @@ watch(
                   class="billing-select">
                   <option :value="null">- No category -</option>
                   <option v-for="c in planOptions.categories" :key="c.id" :value="c.id">
-                    {{ c.icon ? c.icon + ' ' : '' }}{{ c.name }}
+                    {{ c.icon && !isImageIcon(c.icon) ? c.icon + ' ' : '' }}{{ c.name }}
                   </option>
                 </select>
                 <ChevronDown class="billing-select-icon" />

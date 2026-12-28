@@ -21,7 +21,39 @@ use App\Chat\Database;
 
 class Category
 {
+    public const MAX_NAME_LENGTH = 100;
+    public const MAX_ICON_URL_LENGTH = 2048;
+    public const MAX_ICON_TEXT_LENGTH = 16;
+
     private static string $table = 'featherpanel_billingplans_categories';
+
+    /**
+     * Check the text fields of a create or update payload against what the table can hold.
+     *
+     * @return array{error: string, code: string}|null
+     */
+    public static function validate(array $data): ?array
+    {
+        foreach (['name', 'description', 'icon', 'color'] as $field) {
+            if (isset($data[$field]) && !is_string($data[$field])) {
+                return ['error' => "Category {$field} must be text", 'code' => 'INVALID_DATA_TYPE'];
+            }
+        }
+        if (mb_strlen(trim($data['name'] ?? '')) > self::MAX_NAME_LENGTH) {
+            return ['error' => 'Category name can be at most ' . self::MAX_NAME_LENGTH . ' characters', 'code' => 'NAME_TOO_LONG'];
+        }
+
+        $icon = trim($data['icon'] ?? '');
+        $isImage = preg_match('~^(https?://|/|data:image/)|\.(png|jpe?g|gif|webp|svg)$~i', $icon) === 1;
+        if (!$isImage && mb_strlen($icon) > self::MAX_ICON_TEXT_LENGTH) {
+            return ['error' => 'Icon must be an emoji or an image URL', 'code' => 'INVALID_ICON'];
+        }
+        if (mb_strlen($icon) > self::MAX_ICON_URL_LENGTH) {
+            return ['error' => 'Icon URL can be at most ' . self::MAX_ICON_URL_LENGTH . ' characters', 'code' => 'ICON_TOO_LONG'];
+        }
+
+        return null;
+    }
 
     public static function getById(int $id): ?array
     {

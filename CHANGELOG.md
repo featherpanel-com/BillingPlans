@@ -6,6 +6,7 @@
 - Plan changes that cannot be applied are rejected or rolled back, including the credits.
 - Plan changes keep the renewal date and only charge or refund the time left in the current period.
 - The change plan dialog shows the exact amount before confirming.
+- Fixed category icons rejecting image URLs. URLs can now be up to 2048 characters, and icons that are not valid get a clear message.
 - Slider extras of the old plan are credited when changing plans.
 
 ## 2026-10-05

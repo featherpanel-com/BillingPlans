@@ -116,11 +116,15 @@ class CategoriesController
         $admin = $request->get('user');
         $data = json_decode($request->getContent(), true);
 
-        if (!$data) {
+        if (!is_array($data) || $data === []) {
             return ApiResponse::error('Invalid JSON', 'INVALID_JSON', 400);
         }
         if (empty($data['name'])) {
             return ApiResponse::error('Category name is required', 'MISSING_NAME', 400);
+        }
+        $invalid = Category::validate($data);
+        if ($invalid !== null) {
+            return ApiResponse::error($invalid['error'], $invalid['code'], 400);
         }
 
         $id = Category::create($data);
@@ -161,8 +165,12 @@ class CategoriesController
         }
 
         $data = json_decode($request->getContent(), true);
-        if (!$data) {
+        if (!is_array($data) || $data === []) {
             return ApiResponse::error('Invalid JSON', 'INVALID_JSON', 400);
+        }
+        $invalid = Category::validate($data);
+        if ($invalid !== null) {
+            return ApiResponse::error($invalid['error'], $invalid['code'], 400);
         }
 
         $updateData = [];
