@@ -45,6 +45,11 @@ export interface ChangeSubscriptionPlanResult {
   next_renewal_at: string;
 }
 
+export interface ChangeSubscriptionPlanQuote {
+  credits_delta: number;
+  next_renewal_at: string;
+}
+
 export function useAdminSubscriptionsAPI() {
   const loading = ref(false);
 
@@ -246,5 +251,29 @@ export function useUserSubscriptionsAPI() {
     }
   };
 
-  return { loading, listSubscriptions, cancelSubscription, changeSubscriptionPlan };
+  const previewSubscriptionPlanChange = async (
+    subscriptionId: number,
+    planId: number
+  ): Promise<ChangeSubscriptionPlanQuote> => {
+    try {
+      const res = await axios.post(
+        `/api/user/billingplans/subscriptions/${subscriptionId}/change-plan`,
+        { plan_id: planId, preview: true }
+      );
+      return res.data.data as ChangeSubscriptionPlanQuote;
+    } catch (e) {
+      const err = e as AxiosError<{ message?: string }>;
+      throw new Error(
+        err.response?.data?.message || "Failed to calculate the plan change"
+      );
+    }
+  };
+
+  return {
+    loading,
+    listSubscriptions,
+    cancelSubscription,
+    changeSubscriptionPlan,
+    previewSubscriptionPlanChange,
+  };
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-28
+
+- Fixed plan upgrades and downgrades charging credits without changing the server or VDS resources.
+- Plan changes that cannot be applied are rejected or rolled back, including the credits.
+- Plan changes keep the renewal date and only charge or refund the time left in the current period.
+- The change plan dialog shows the exact amount before confirming.
+- Slider extras of the old plan are credited when changing plans.
+
 ## 2026-10-05
 
 - Added VDS / virtual machine billing plans alongside game server plans.

@@ -29,6 +29,7 @@ use App\Addons\billingplans\Chat\Subscription;
 use Symfony\Component\HttpFoundation\Response;
 use App\Addons\billingcore\Helpers\CreditsHelper;
 use App\Addons\billingplans\Helpers\SettingsHelper;
+use App\Addons\billingplans\Services\PlanChangeService;
 use App\Addons\billingplans\Services\VdsProvisioningService;
 
 #[OA\Tag(
@@ -401,11 +402,16 @@ class SubscriptionsController
             }
         }
 
+        // Slider extras belong to the old plan: they are credited here and the new plan starts at its base.
+        $oldPlan['custom_resources'] = $subscription['custom_resources'] ?? null;
+        $target = PlanChangeService::withBaseResources($newPlan);
+        $newPlan = $target['plan'];
+
         $oldBreakdown = Plan::calculateChargeBreakdown($oldPlan);
         $newBreakdown = Plan::calculateChargeBreakdown($newPlan);
         $oldTotal = (int) ($oldBreakdown['total_credits'] ?? 0);
         $newTotal = (int) ($newBreakdown['total_credits'] ?? 0);
-        $delta = $newTotal - $oldTotal;
+        $priceDifference = $newTotal - $oldTotal;
 
         $allowedUpgradeIds = Plan::decodeIds(
             $oldPlan['allowed_upgrade_plan_ids'] ?? null,
@@ -416,7 +422,7 @@ class SubscriptionsController
         $hasExplicitRules =
             !empty($allowedUpgradeIds) || !empty($allowedDowngradeIds);
         if ($hasExplicitRules) {
-            if ($delta > 0 && !in_array($newPlanId, $allowedUpgradeIds, true)) {
+            if ($priceDifference > 0 && !in_array($newPlanId, $allowedUpgradeIds, true)) {
                 return ApiResponse::error(
                     'This plan cannot be upgraded to the selected target.',
                     'UPGRADE_NOT_ALLOWED',
@@ -424,7 +430,7 @@ class SubscriptionsController
                 );
             }
             if (
-                $delta < 0
+                $priceDifference < 0
                 && !in_array($newPlanId, $allowedDowngradeIds, true)
             ) {
                 return ApiResponse::error(
@@ -434,7 +440,7 @@ class SubscriptionsController
                 );
             }
             if (
-                $delta === 0
+                $priceDifference === 0
                 && !in_array(
                     $newPlanId,
                     array_values(
@@ -454,6 +460,36 @@ class SubscriptionsController
                     403,
                 );
             }
+        }
+
+        $problem = PlanChangeService::check($subscription, $oldPlan, $newPlan);
+        if ($problem !== null) {
+            return ApiResponse::error($problem['error'], $problem['code'], $problem['status']);
+        }
+
+        $quote = PlanChangeService::quote(
+            $subscription,
+            $oldTotal,
+            (int) ($oldPlan['billing_period_days'] ?? 30),
+            $newTotal,
+            (int) ($newPlan['billing_period_days'] ?? 30),
+        );
+        if ($quote['overdue']) {
+            return ApiResponse::error(
+                'This subscription is due for renewal. Renew it before you upgrade.',
+                'RENEWAL_OVERDUE',
+                400,
+            );
+        }
+        $delta = $quote['credits_delta'];
+        $nextRenewal = $quote['next_renewal_at'];
+
+        if (!empty($data['preview'])) {
+            return ApiResponse::success(
+                ['credits_delta' => $delta, 'next_renewal_at' => $nextRenewal],
+                'Plan change preview',
+                200,
+            );
         }
 
         if ($delta > 0) {
@@ -483,20 +519,28 @@ class SubscriptionsController
             }
         }
 
-        $nextRenewal = date(
-            'Y-m-d H:i:s',
-            strtotime(
-                '+' .
-                    max(1, (int) ($newPlan['billing_period_days'] ?? 30)) .
-                    ' days',
-            ),
-        );
-        if (
-            !Subscription::update($subscriptionId, [
-                'plan_id' => $newPlanId,
-                'next_renewal_at' => $nextRenewal,
-            ])
-        ) {
+        $updated = Subscription::update($subscriptionId, [
+            'plan_id' => $newPlanId,
+            'next_renewal_at' => $nextRenewal,
+            'custom_resources' => $target['custom_resources'] !== []
+                ? json_encode($target['custom_resources'])
+                : null,
+        ]);
+        $problem = $updated
+            ? PlanChangeService::apply($subscription, $oldPlan, $newPlan, $user)
+            : [
+                'error' => 'Failed to change subscription plan',
+                'code' => 'PLAN_CHANGE_FAILED',
+                'status' => 500,
+            ];
+        if ($problem !== null) {
+            if ($updated) {
+                Subscription::update($subscriptionId, [
+                    'plan_id' => $currentPlanId,
+                    'next_renewal_at' => $subscription['next_renewal_at'] ?? null,
+                    'custom_resources' => $subscription['custom_resources'] ?? null,
+                ]);
+            }
             // Best effort rollback for credit movement
             if ($delta > 0) {
                 CreditsHelper::addUserCredits($userId, $delta);
@@ -504,11 +548,7 @@ class SubscriptionsController
                 CreditsHelper::removeUserCredits($userId, abs($delta));
             }
 
-            return ApiResponse::error(
-                'Failed to change subscription plan',
-                'PLAN_CHANGE_FAILED',
-                500,
-            );
+            return ApiResponse::error($problem['error'], $problem['code'], $problem['status']);
         }
 
         Activity::createActivity([

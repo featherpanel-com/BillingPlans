@@ -8,7 +8,7 @@ import {
   ChevronUp, CircleDollarSign, ArrowLeft, BarChart3, RefreshCw,
 } from "@lucide/vue";
 import { useUserPlansAPI, type Plan } from "@/composables/usePlansAPI";
-import { useUserSubscriptionsAPI, type Subscription } from "@/composables/useSubscriptionsAPI";
+import { useUserSubscriptionsAPI, type ChangeSubscriptionPlanQuote, type Subscription } from "@/composables/useSubscriptionsAPI";
 import { useUserCategoriesAPI, type Category, colorClasses } from "@/composables/useCategoriesAPI";
 
 const toast = useToast();
@@ -18,7 +18,7 @@ const isPublicMode = ref(
 );
 
 const { loading: plansLoading, listPlans, subscribeToPlan, validateCoupon } = useUserPlansAPI();
-const { loading: subsLoading, listSubscriptions, cancelSubscription, changeSubscriptionPlan } = useUserSubscriptionsAPI();
+const { loading: subsLoading, listSubscriptions, cancelSubscription, changeSubscriptionPlan, previewSubscriptionPlanChange } = useUserSubscriptionsAPI();
 const { listCategories } = useUserCategoriesAPI();
 
 type Tab = "browse" | "my-subscriptions";
@@ -599,7 +599,7 @@ const candidatePlansForSub = computed<Plan[]>(() => {
   return plans.value.filter((p: Plan) => {
     if (p.id === sub.plan_id || p.is_active !== 1) return false;
     if (!hasExplicitRules) return true;
-    const delta = (p.total_credits ?? p.price_credits) - sub.price_credits;
+    const delta = (p.total_credits ?? p.price_credits) - (sub.total_credits ?? sub.price_credits);
     if (delta > 0) return allowedUp.includes(p.id);
     if (delta < 0) return allowedDown.includes(p.id);
     return allowedUp.includes(p.id) || allowedDown.includes(p.id);
@@ -611,11 +611,24 @@ const selectedTargetPlan = computed<Plan | null>(() => {
   return candidatePlansForSub.value.find((p) => p.id === targetPlanId.value) ?? null;
 });
 
-const changeDelta = computed<number>(() => {
-  const sub = subToChange.value;
-  const target = selectedTargetPlan.value;
-  if (!sub || !target) return 0;
-  return (target.total_credits ?? target.price_credits) - sub.price_credits;
+const changeQuote = ref<ChangeSubscriptionPlanQuote | null>(null);
+const changeQuoteError = ref<string | null>(null);
+const changeDelta = computed<number>(() => changeQuote.value?.credits_delta ?? 0);
+
+let quoteRequest = 0;
+watch([subToChange, selectedTargetPlan, showChangePlanConfirm], async ([sub, target, open]) => {
+  const request = ++quoteRequest;
+  changeQuote.value = null;
+  changeQuoteError.value = null;
+  if (!open || !sub || !target) return;
+  try {
+    const quote = await previewSubscriptionPlanChange(sub.id, target.id);
+    if (request === quoteRequest) changeQuote.value = quote;
+  } catch (e) {
+    if (request === quoteRequest) {
+      changeQuoteError.value = e instanceof Error ? e.message : "Failed to calculate the plan change";
+    }
+  }
 });
 
 const confirmChangePlan = (sub: Subscription) => {
@@ -749,15 +762,18 @@ watch(
           No plan changes are allowed for this subscription right now. Ask an admin.
         </p>
         <p v-if="selectedTargetPlan" class="text-xs text-muted-foreground">
-          <span v-if="changeDelta > 0">You will pay <strong class="text-foreground">{{ changeDelta.toLocaleString() }} credits</strong> now.</span>
+          <span v-if="changeQuoteError" role="alert" class="text-destructive">{{ changeQuoteError }}</span>
+          <span v-else-if="!changeQuote">Calculating price...</span>
+          <span v-else-if="changeDelta > 0">You will pay <strong class="text-foreground">{{ changeDelta.toLocaleString() }} credits</strong> now.</span>
           <span v-else-if="changeDelta < 0">You will receive <strong class="text-foreground">{{ Math.abs(changeDelta).toLocaleString() }} credits</strong> now.</span>
           <span v-else>No immediate credit change.</span>
+          <span v-if="changeQuote"> Covers the time until your next renewal on {{ new Date(changeQuote.next_renewal_at.replace(" ", "T")).toLocaleDateString() }}, which will cost {{ (selectedTargetPlan.total_credits ?? selectedTargetPlan.price_credits).toLocaleString() }} credits.</span>
         </p>
         <div class="flex gap-3 justify-end">
           <button @click="showChangePlanConfirm = false" class="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-accent transition-colors">Cancel</button>
           <button
             @click="executeChangePlan"
-            :disabled="changingPlan || targetPlanId == null"
+            :disabled="changingPlan || !changeQuote"
             class="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors"
           >
             <Loader2 v-if="changingPlan" class="h-4 w-4 animate-spin" />
