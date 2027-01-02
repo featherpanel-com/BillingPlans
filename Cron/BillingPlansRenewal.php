@@ -37,6 +37,7 @@ use App\Addons\billingplans\Helpers\SettingsHelper;
 use App\Addons\billingplans\Mail\SubscriptionSuspended;
 use App\Addons\billingplans\Mail\SubscriptionTerminated;
 use App\Addons\billingplans\Services\VdsProvisioningService;
+use App\Addons\billingplans\Services\GatewaySubscriptionCancellationService;
 
 class BillingPlansRenewal implements TimeTask
 {
@@ -304,6 +305,7 @@ class BillingPlansRenewal implements TimeTask
                 'cancelled_at' => date('Y-m-d H:i:s'),
                 'server_uuid' => null,
             ]);
+            GatewaySubscriptionCancellationService::cancelAtGateway($subscription);
 
             MinecraftColorCodeSupport::sendOutputWithNewLine(
                 "&c  [#$subId] ✘ Terminated - suspended {$daysElapsed}d (plan: $planName, user: #$userId)"

@@ -31,6 +31,7 @@ use App\Addons\billingcore\Helpers\CreditsHelper;
 use App\Addons\billingplans\Helpers\SettingsHelper;
 use App\Addons\billingplans\Services\PlanChangeService;
 use App\Addons\billingplans\Services\VdsProvisioningService;
+use App\Addons\billingplans\Services\GatewaySubscriptionCancellationService;
 
 #[OA\Tag(
     name: 'User - Billing Plans Subscriptions',
@@ -266,6 +267,8 @@ class SubscriptionsController
                 500,
             );
         }
+
+        GatewaySubscriptionCancellationService::cancelAtGateway($subscription);
 
         $serverUuid = $subscription['server_uuid'] ?? null;
         $isVds = ($subscription['product_type'] ?? 'server') === 'vds';

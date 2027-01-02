@@ -30,6 +30,7 @@ use Symfony\Component\HttpFoundation\Response;
 use App\Addons\billingcore\Helpers\CreditsHelper;
 use App\Addons\billingplans\Helpers\SettingsHelper;
 use App\Addons\billingplans\Services\VdsProvisioningService;
+use App\Addons\billingplans\Services\GatewaySubscriptionCancellationService;
 
 #[OA\Tag(name: 'Admin - Billing Plans Subscriptions', description: 'Manage user subscriptions')]
 class SubscriptionsController
@@ -233,6 +234,10 @@ class SubscriptionsController
             return ApiResponse::error('Failed to update subscription', 'UPDATE_SUBSCRIPTION_FAILED', 500);
         }
 
+        if (in_array($updateData['status'] ?? '', ['cancelled', 'expired'], true)) {
+            GatewaySubscriptionCancellationService::cancelAtGateway($subscription);
+        }
+
         // Mirror server state when admin changes status
         $serverUuid = $subscription['server_uuid'] ?? null;
         $isVds = ($subscription['product_type'] ?? 'server') === 'vds';
@@ -302,6 +307,8 @@ class SubscriptionsController
         if (!Subscription::applyCancellation($subscriptionId, $atPeriodEnd)) {
             return ApiResponse::error('Failed to cancel subscription', 'CANCEL_SUBSCRIPTION_FAILED', 500);
         }
+
+        GatewaySubscriptionCancellationService::cancelAtGateway($subscription);
 
         $serverUuid = $subscription['server_uuid'] ?? null;
         $isVds = ($subscription['product_type'] ?? 'server') === 'vds';

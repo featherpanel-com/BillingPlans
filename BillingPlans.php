@@ -23,6 +23,7 @@ use App\Plugins\AppPlugin;
 use App\CloudFlare\CloudFlareRealIP;
 use App\Plugins\Events\Events\ServerEvent;
 use App\Addons\billingplans\Chat\Subscription;
+use App\Addons\billingplans\Services\GatewaySubscriptionCancellationService;
 
 class BillingPlans implements AppPlugin
 {
@@ -120,6 +121,7 @@ class BillingPlans implements AppPlugin
                     'grace_started_at' => null,
                 ])) {
                     $closedIds[] = $subId;
+                    GatewaySubscriptionCancellationService::cancelAtGateway($sub);
                     $logger->info("BillingPlans: Subscription #{$subId} cancelled (linked server deleted, uuid {$uuid}).");
                 }
             }

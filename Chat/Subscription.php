@@ -143,6 +143,10 @@ class Subscription
 
     /**
      * Get subscriptions due for renewal (next_renewal_at <= NOW and status = 'active').
+     *
+     * Subscriptions renewed by a payment gateway are left out, so the customer is not also
+     * charged credits. If the gateway has not paid within 14 days (time for its own retries),
+     * they fall back to the normal credit renewal and suspension.
      */
     public static function getDueForRenewal(): array
     {
@@ -156,6 +160,7 @@ class Subscription
              WHERE s.status = \'active\'
                AND s.next_renewal_at IS NOT NULL
                AND s.next_renewal_at <= NOW()
+               AND (s.auto_renew_via_gateway = 0 OR s.next_renewal_at <= NOW() - INTERVAL 14 DAY)
              ORDER BY s.next_renewal_at ASC',
         );
         $stmt->execute();
@@ -366,6 +371,10 @@ class Subscription
             'cancelled_at',
             'server_suspend_sync',
             'custom_resources',
+            'payment_gateway',
+            'gateway_subscription_id',
+            'gateway_customer_id',
+            'auto_renew_via_gateway',
         ];
         $sets = [];
         $params = ['id' => $id];

@@ -18,6 +18,7 @@
 namespace App\Addons\billingplans\Services;
 
 use App\App;
+use App\Addons\billingplans\Chat\Subscription;
 
 /**
  * Cancels auto-renewal at the payment gateway when a panel subscription is cancelled.
@@ -48,10 +49,14 @@ class GatewaySubscriptionCancellationService
             };
 
             if (!$ok) {
-                App::getInstance(true)->getLogger()->warning(
-                    "BillingPlans: Gateway cancel may have failed for {$gateway} subscription {$gatewaySubId}"
+                App::getInstance(true)->getLogger()->error(
+                    "BillingPlans: Could not cancel {$gateway} subscription {$gatewaySubId}. Cancel it in the {$gateway} dashboard, or the customer may still be charged."
                 );
+
+                return;
             }
+
+            Subscription::update((int) $subscription['id'], ['auto_renew_via_gateway' => 0]);
         } catch (\Throwable $e) {
             App::getInstance(true)->getLogger()->error(
                 'BillingPlans: Gateway subscription cancel error: ' . $e->getMessage()
